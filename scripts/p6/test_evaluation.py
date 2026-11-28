@@ -13,7 +13,7 @@ import uuid
 
 import numpy as np
 
-from evaluate import ROOT, CODE, frozen_rules, inputs, load_registered, metadata, read, run, sha, write
+from evaluate import ROOT, CODE, checked_l2, frozen_rules, inputs, load_registered, metadata, read, run, sha, write
 from metrics import CLASSES, first_decisions, gates_and_eligibility, report
 from runtime import compare, predict
 from access_multiclass_test import access
@@ -84,6 +84,19 @@ class MetricsTest(unittest.TestCase):
         self.assertTrue(gates["G1"] and gates["G2"])
         self.assertTrue(all(item["offlineEligible"] for item in eligibility.values()))
         self.assertTrue(all(not item["automaticExecutionEnabled"] for item in eligibility.values()))
+
+    def test_l2_admits_only_registered_single_read(self):
+        manifest = {"datasetRole": "L2_test_only", "trainingAllowed": False, "maxEvaluations": 1,
+                    "allowedEvaluationIds": ["v2-l2-01"], "binarySha256": "a" * 64, "datasetSha256": "b" * 64}
+        plan = {"extractorSha256": "a" * 64}
+        self.assertEqual(checked_l2(manifest, set(), "v2-l2-01", plan), "b" * 64)
+        for broken, used, identifier in (({}, {"v2-l2-01"}, "v2-l2-01"), ({}, set(), "v2-l2-02"),
+                                         ({"datasetRole": "L3_test_only"}, set(), "v2-l2-01"),
+                                         ({"trainingAllowed": True}, set(), "v2-l2-01"),
+                                         ({"maxEvaluations": 3}, set(), "v2-l2-01"),
+                                         ({"binarySha256": "c" * 64}, set(), "v2-l2-01")):
+            with self.assertRaises(ValueError):
+                checked_l2(manifest | broken, used, identifier, plan)
 
     def test_l3_subset_does_not_invent_other_attack_detection(self):
         result = report([0, 4], [1, 4], ["internal"] * 2, ["s"] * 2)

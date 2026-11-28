@@ -3,6 +3,7 @@
 
 产物仅写入忽略的受控新目录，不修改模型、阈值、后端、数据库或真实防火墙。
 失败读取也计入 L1 三次预算；重复评价须预先登记非逐条/逐时段改动与原因。
+L2（CSE2018）只测试集只允许封存时登记的一个评价 ID 读取一次，失败同样消耗。
 """
 from __future__ import annotations
 
@@ -211,6 +212,18 @@ def alert_thresholds(policy):
             if "familyPolicies" in policy else policy["alertThreshold"])
 
 
+def checked_l2(dataset_manifest, used, evaluation_id, plan):
+    """L2 只测试集只能读一次：登记 ID 须为封存时写入的唯一值，访问日志中从未开始过读取，
+    且提取器与候选训练所用版本一致。"""
+    if (dataset_manifest.get("datasetRole") != "L2_test_only"
+            or dataset_manifest.get("trainingAllowed") is not False
+            or dataset_manifest.get("maxEvaluations") != 1
+            or evaluation_id not in dataset_manifest.get("allowedEvaluationIds", [])
+            or used or dataset_manifest.get("binarySha256") != plan["extractorSha256"]):
+        raise ValueError("L2 封存组合、登记 ID、提取器或一次读取预算不符")
+    return dataset_manifest["datasetSha256"]
+
+
 def prepare(args):
     candidate, frozen, extract, output = [value.resolve() for value in
                                           (args.candidate, args.frozen, args.extract, args.output)]
@@ -229,10 +242,12 @@ def prepare(args):
         if used and not (args.change_description and args.change_reason):
             raise ValueError("重复评价须先登记改动与原因")
         dataset_hash = plan["testDatasetSha256"]
+    elif args.layer == "L2":
+        dataset_hash = checked_l2(dataset_manifest, used, args.evaluation_id, plan)
     else:
         if dataset_manifest.get("datasetRole") != "L3_test_only" or args.layer != "L3" \
                 or dataset_manifest.get("trainingAllowed") is not False:
-            raise ValueError("当前只支持登记的 L3 测试组合；L2 须先完成 A7")
+            raise ValueError("当前只支持登记的 L3 测试组合")
         dataset_hash = dataset_manifest["datasetSha256"]
     development_parity = None
     if args.layer == "L1":
@@ -510,6 +525,11 @@ def run(args):
             gates, eligibility = gates_and_eligibility(reports[0], plan)
             if "familyPolicies" in policy:
                 eligibility = source_eligibility(reports[0], per_rule, policy, plan)
+        elif registration["layer"] == "L2":
+            if (dict(Counter(row["label"] for row in data)) != dataset_manifest["snapshotCounts"]
+                    or dict(Counter(CLASSES[index] for index in labels[first])) != dataset_manifest["connectionCounts"]):
+                raise ValueError("L2 样本量与封存清单不符")
+            gates, eligibility = {"G1": "report_only", "G2": "report_only", "G3": "not_evaluated"}, {}
         else:
             gates, eligibility = {"G1": "report_only", "G2": "report_only", "G3": "not_evaluated"}, {}
         bundle = output / "runtime-bundle"
@@ -545,7 +565,8 @@ def run(args):
                   "qualityCoverage": dataset_manifest.get("qualityCoverage", dataset_manifest.get("activities")),
                   "exclusions": dataset_manifest["exclusions"],
                   "limitations": dataset_manifest["limitations"],
-                  "l2Status": "not_prepared_optional_A7", "g3Status": "not_evaluated",
+                  "l2Status": "evaluated_once" if registration["layer"] == "L2" else "not_prepared_optional_A7",
+                  "g3Status": "not_evaluated",
                   "inferenceSeconds": inference_seconds,
                   "snapshotsPerSecond": len(data) / inference_seconds if inference_seconds > 0 else None,
                   "elapsedSeconds": time.monotonic() - started,
@@ -570,7 +591,7 @@ def main():
     ready = commands.add_parser("prepare")
     for name in ("candidate", "frozen", "extract", "output"):
         ready.add_argument("--" + name, type=Path, required=True)
-    ready.add_argument("--layer", choices=("L1", "L3"), required=True)
+    ready.add_argument("--layer", choices=("L1", "L2", "L3"), required=True)
     ready.add_argument("--evaluation-id", required=True)
     ready.add_argument("--change-description")
     ready.add_argument("--change-reason")

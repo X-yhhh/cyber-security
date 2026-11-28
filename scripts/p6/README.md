@@ -27,6 +27,8 @@ python3 -B scripts/p6/evaluate.py run \
 
 示例是 T4 调用形态，不是运行授权；`NEW_REGISTERED_ID` 须取新计划登记值，真实读取须先获授权。本次 T1 没有运行该流程。准备新包见 [T1 使用说明](../../docs/模型训练与评估记录.md#93-t1-工具使用说明)。若依赖安装在本次受控目录，调用时通过 `PYTHONPATH` 引用，不能修改全局 Python 或已有环境。Windows L3 使用其已冻结的 `sealed-test/dataset.jsonl`，只报告受控慢速攻击与困难良性；不宣称全新独立 holdout。L2 的 P3 A7 仍未完成时显式记为未准备，不生成占位成绩。
 
+L2（CSE-CIC-IDS2018，V2-1.1）使用 `scripts/p3/prepare_multiclass_l2.py` 封存的 `L2_test_only` 组合：`prepare --layer L2 --evaluation-id <封存清单中的唯一 ID>`，只允许读取一次，访问日志中出现过任何读取即拒绝登记；结果只报告，门槛记为 report_only。受害主机没有可确认的正常入站流量，L2 不报告误报率。
+
 ## 冻结与读取边界
 
 - 新候选同时校验现行 rc.3 manifest 和 rc.4 decision-policy，核对制品、类别、特征选列、只告警状态及计划绑定。评价版本从计划读取，指标定义须绑定现行验收文档；新来源口径不能复用历史 `2026-10-07.1`。
